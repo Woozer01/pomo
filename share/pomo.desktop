@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Pomo
+GenericName=Focus Timer
+GenericName[da]=Fokustimer
+Comment=A Pomodoro timer: focus, break, repeat
+Comment[da]=En pomodoro-timer: fokus, pause, gentag
+Exec=pomo
+Icon=pomo
+Terminal=false
+Categories=Utility;
+StartupWMClass=pomo
