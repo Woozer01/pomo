@@ -85,14 +85,29 @@ jobs:
         working-directory: build
         run: cpack -C Release
 
+      - name: Check the package has every library it needs
+        # This computer has the C++ runtime installed, which would hide one the package lacks, so read what each file asks for instead.
+        run: |
+          Expand-Archive build\pomo-*-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
+          $files = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Include *.exe, *.dll
+          $packed = (Get-ChildItem (Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe).DirectoryName -Filter *.dll).Name
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find VC\Tools\MSVC\**\Hostx64\x64\dumpbin.exe | Select-Object -First 1
+          $needs = foreach ($file in $files) {
+            & $dumpbin /nologo /dependents $file.FullName | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object {
+              [pscustomobject]@{ Dll = $_.Matches[0].Groups[1].Value; By = $file.Name }
+            }
+          }
+          if (-not $needs) { throw "dumpbin listed nothing" }
+          $outside = $needs | Where-Object { $_.Dll -notin $packed -and $_.Dll -notlike "api-ms-win-*" } | Group-Object Dll
+          "From the package: $(($packed | Sort-Object) -join ' ')"
+          "From Windows: $(($outside.Name | Sort-Object) -join ' ')"
+          $missing = $outside | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt|vccorlib|vcomp|Qt6)' -or -not (Test-Path "$env:SystemRoot\System32\$($_.Name)") }
+          if ($missing) { throw "Not in the package: $(($missing | ForEach-Object { "$($_.Name) (for $(($_.Group.By | Select-Object -Unique) -join ', '))" }) -join '; ')" }
+
       - name: Run the package
         # Unpacked and with Qt out of reach, as on a computer that has never seen it; the picture shows what came up. The key changes the theme; one that starts a period would have Pomo ask before quitting.
         run: |
-          Expand-Archive build\pomo-*-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
           $app = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe
-          foreach ($dll in "Qt6Core.dll", "msvcp140.dll", "vcruntime140.dll") {
-            if (-not (Test-Path (Join-Path $app.DirectoryName $dll))) { throw "$dll isn't in the package" }
-          }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:CMAKE_PREFIX_PATH = ""
           $env:OMARCHY_LOOK_SCREENSHOT = "$env:RUNNER_TEMP\pomo-on-windows.png"
@@ -101,9 +116,13 @@ jobs:
           if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "Pomo didn't quit" }
           if (-not (Test-Path $env:OMARCHY_LOOK_SCREENSHOT)) { throw "Pomo's window never came up" }
 
+      # GitHub zips what it's given, so give it the folder: a zip within a zip is easily run from inside, where Windows can't find the DLLs.
       - uses: actions/upload-artifact@v4
         with:
           name: pomo-windows-x64
-          path: |
-            build/pomo-*-windows-x64.zip
-            ${{ runner.temp }}/pomo-on-windows.png
+          path: ${{ runner.temp }}/unpacked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pomo-on-windows-screenshot
+          path: ${{ runner.temp }}/pomo-on-windows.png
