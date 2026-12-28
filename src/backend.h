@@ -8,6 +8,9 @@
 #include <functional>
 #include <memory>
 
+class WindowsChime;
+class WindowsNotifier;
+
 // The Pomodoro timer: a focus period, then a short break, and a long break
 // after every fourth focus period. Time is measured against the wall clock,
 // so a laptop that sleeps through a period still finds it over on waking.
@@ -61,7 +64,7 @@ public:
     bool notifierMissing() const { return m_notifierMissing; }
     bool soundOn() const { return m_soundOn; }
     // Why the last chime didn't play: "player" (no pw-play or paplay) or
-    // "failed" (the player gave up), or empty.
+    // "failed" (the player, or Windows, gave up), or empty.
     QString soundProblem() const { return m_soundProblem; }
     // The chime's volume, as a percentage of its own soft level.
     int volume() const { return volumes().at(m_volume); }
@@ -95,8 +98,9 @@ public:
     void setClock(std::function<qint64()> clock) { m_clock = std::move(clock); }
     // Reads the clock now rather than at the next tick.
     void checkClock() { tick(); }
-    // For tests: the program that plays a WAV from its standard input.
-    void setSoundPlayer(const QString &player) { m_player = player; }
+    // For tests: the program that plays a WAV from its standard input, on
+    // Windows too.
+    void setSoundPlayer(const QString &player);
 
 signals:
     void stateChanged();
@@ -152,4 +156,9 @@ private:
     bool m_soundOn = true;
     qsizetype m_volume = 3; // 100%
     QString m_soundProblem;
+#ifdef Q_OS_WIN
+    // Used unless a test names programs to run instead.
+    std::unique_ptr<WindowsChime> m_windowsChime;
+    std::unique_ptr<WindowsNotifier> m_windowsNotifier;
+#endif
 };

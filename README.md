@@ -36,6 +36,20 @@ It needs `cmake`, a C++ compiler, and Qt 6 (base, declarative, svg, wayland). No
 
 Settings live in `~/.config/pomo/pomo.conf`.
 
+### Windows
+
+With Visual Studio's C++ tools, CMake, and Qt 6.8 or later for MSVC (its default modules), in PowerShell:
+
+```powershell
+cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+cmake --build build --config Release
+cd build; cpack -C Release              # zips Pomo with everything it needs
+```
+
+Unpack the zip anywhere and run `pomo.exe`; there is no installer. The chime and notifications go through Windows itself, so nothing else is needed. The Omarchy theme shows its default colors there, and the text is in English.
+
+Settings live in `%LOCALAPPDATA%\pomo\pomo.conf`.
+
 ## License
 
 MIT

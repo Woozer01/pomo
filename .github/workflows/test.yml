@@ -25,9 +25,14 @@ jobs:
 
       - name: Install the package's dependencies
         # The package lives in omarchy-pkgs, so its PKGBUILD is the one list of what the app needs and CI reads it rather than keeping a copy.
+        # It has none for this app at the moment, so until it does, these are what the README names.
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"
-          source "$RUNNER_TEMP/PKGBUILD"
+          if curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"; then
+            source "$RUNNER_TEMP/PKGBUILD"
+          else
+            echo "::warning::No PKGBUILD for this app in omarchy-pkgs, so using the README's dependencies"
+            depends=(qt6-base qt6-declarative qt6-svg qt6-wayland)
+          fi
           deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
 
@@ -46,3 +51,78 @@ jobs:
 
       - name: Test
         run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+
+  windows:
+    name: Build and test on Windows
+    runs-on: windows-latest
+    env:
+      QT_VERSION: 6.8.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        run: |
+          pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt"
+          "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64" >> $env:GITHUB_ENV
+
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: |
+          $env:PATH = "$env:CMAKE_PREFIX_PATH\bin;$env:PATH"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          # Through a file, since Qt's results don't reach the log from here otherwise.
+          & build\Release\pomo_tests.exe -o "$env:RUNNER_TEMP\tests.txt,txt"
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\tests.txt"
+          exit $code
+
+      - name: Package
+        working-directory: build
+        run: cpack -C Release
+
+      - name: Check the package has every library it needs
+        # This computer has the C++ runtime installed, which would hide one the package lacks, so read what each file asks for instead.
+        run: |
+          Expand-Archive build\pomo-*-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
+          $files = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Include *.exe, *.dll
+          $packed = (Get-ChildItem (Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe).DirectoryName -Filter *.dll).Name
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find VC\Tools\MSVC\**\Hostx64\x64\dumpbin.exe | Select-Object -First 1
+          $needs = foreach ($file in $files) {
+            & $dumpbin /nologo /dependents $file.FullName | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object {
+              [pscustomobject]@{ Dll = $_.Matches[0].Groups[1].Value; By = $file.Name }
+            }
+          }
+          if (-not $needs) { throw "dumpbin listed nothing" }
+          $outside = $needs | Where-Object { $_.Dll -notin $packed -and $_.Dll -notlike "api-ms-win-*" } | Group-Object Dll
+          "From the package: $(($packed | Sort-Object) -join ' ')"
+          "From Windows: $(($outside.Name | Sort-Object) -join ' ')"
+          $missing = $outside | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt|vccorlib|vcomp|Qt6)' -or -not (Test-Path "$env:SystemRoot\System32\$($_.Name)") }
+          if ($missing) { throw "Not in the package: $(($missing | ForEach-Object { "$($_.Name) (for $(($_.Group.By | Select-Object -Unique) -join ', '))" }) -join '; ')" }
+
+      - name: Run the package
+        # Unpacked and with Qt out of reach, as on a computer that has never seen it; the picture shows what came up. The key changes the theme; one that starts a period would have Pomo ask before quitting.
+        run: |
+          $app = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:CMAKE_PREFIX_PATH = ""
+          $env:OMARCHY_LOOK_SCREENSHOT = "$env:RUNNER_TEMP\pomo-on-windows.png"
+          $env:OMARCHY_LOOK_KEYS = "T"
+          $run = Start-Process $app.FullName -PassThru
+          if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "Pomo didn't quit" }
+          if (-not (Test-Path $env:OMARCHY_LOOK_SCREENSHOT)) { throw "Pomo's window never came up" }
+
+      # GitHub zips what it's given, so give it the folder: a zip within a zip is easily run from inside, where Windows can't find the DLLs.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pomo-windows-x64
+          path: ${{ runner.temp }}/unpacked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pomo-on-windows-screenshot
+          path: ${{ runner.temp }}/pomo-on-windows.png

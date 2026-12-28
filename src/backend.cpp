@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include "sounds.h"
+#include "windows_native.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -52,6 +53,14 @@ Backend::Backend(const QString &settingsPath, const QString &notifier, QObject *
     m_player = QStandardPaths::findExecutable("pw-play");
     if (m_player.isEmpty())
         m_player = QStandardPaths::findExecutable("paplay");
+#ifdef Q_OS_WIN
+    m_windowsChime = std::make_unique<WindowsChime>(
+        [this](bool played) { setSoundProblem(played ? QString() : QStringLiteral("failed")); });
+    if (notifier.isEmpty()) {
+        m_windowsNotifier = std::make_unique<WindowsNotifier>();
+        m_notifierMissing = false;
+    }
+#endif
 }
 
 Backend::~Backend() {
@@ -310,6 +319,12 @@ void Backend::previewChime() {
 void Backend::chime(int ended) {
     if (!m_soundOn)
         return;
+#ifdef Q_OS_WIN
+    if (m_windowsChime) {
+        m_windowsChime->play(Sounds::wav(ended == Focus ? Sounds::Ding : Sounds::Ring, volume() / 100.0));
+        return;
+    }
+#endif
     if (m_player.isEmpty()) {
         setSoundProblem("player");
         return;
@@ -343,6 +358,13 @@ void Backend::chime(int ended) {
     player->closeWriteChannel();
 }
 
+void Backend::setSoundPlayer(const QString &player) {
+    m_player = player;
+#ifdef Q_OS_WIN
+    m_windowsChime.reset();
+#endif
+}
+
 void Backend::setSoundProblem(const QString &problem) {
     if (problem == m_soundProblem)
         return;
@@ -360,8 +382,13 @@ void Backend::notify(int ended) {
         title = tr("Break over");
         body = tr("Time to focus.");
     }
+#ifdef Q_OS_WIN
+    const bool sent = m_windowsNotifier ? m_windowsNotifier->show(title, body)
+                                        : QProcess::startDetached(m_notifier, {"--app-name=Pomo", "--icon=pomo", title, body});
+#else
     const bool sent = !m_notifier.isEmpty()
                    && QProcess::startDetached(m_notifier, {"--app-name=Pomo", "--icon=pomo", title, body});
+#endif
     if (sent != !m_notifierMissing) {
         m_notifierMissing = !sent;
         emit notifierMissingChanged();
