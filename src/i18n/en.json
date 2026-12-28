@@ -44,6 +44,7 @@
   "Start": "Start",
   "Start or pause": "Start or pause",
   "Switch between the usual timings": "Switch between the usual timings",
+  "The chime didn't play. Check that a sound output is connected and selected in Windows.": "The chime didn't play. Check that a sound output is connected and selected in Windows.",
   "The chime didn't play. Check that PipeWire is running and an output is selected.": "The chime didn't play. Check that PipeWire is running and an output is selected.",
   "Theme: %1": "Theme: %1",
   "Time for a long break.": "Time for a long break.",
@@ -52,5 +53,6 @@
   "Timings: %1 / %2 / %3 min": "Timings: %1 / %2 / %3 min",
   "Tomato": "Tomato",
   "Undo": "Undo",
+  "Windows didn't show a notification, so the end of a period only shows here.": "Windows didn't show a notification, so the end of a period only shows here.",
   "notify-send isn't installed, so the end of a period only shows here. Install libnotify for a notification.": "notify-send isn't installed, so the end of a period only shows here. Install libnotify for a notification."
 }

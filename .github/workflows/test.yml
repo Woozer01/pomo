@@ -25,9 +25,14 @@ jobs:
 
       - name: Install the package's dependencies
         # The package lives in omarchy-pkgs, so its PKGBUILD is the one list of what the app needs and CI reads it rather than keeping a copy.
+        # It has none for this app at the moment, so until it does, these are what the README names.
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"
-          source "$RUNNER_TEMP/PKGBUILD"
+          if curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"; then
+            source "$RUNNER_TEMP/PKGBUILD"
+          else
+            echo "::warning::No PKGBUILD for this app in omarchy-pkgs, so using the README's dependencies"
+            depends=(qt6-base qt6-declarative qt6-svg qt6-wayland)
+          fi
           deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
 
@@ -46,3 +51,54 @@ jobs:
 
       - name: Test
         run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+
+  windows:
+    name: Build and test on Windows
+    runs-on: windows-latest
+    env:
+      QT_VERSION: 6.8.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        run: |
+          pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt"
+          "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64" >> $env:GITHUB_ENV
+
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: |
+          $env:PATH = "$env:CMAKE_PREFIX_PATH\bin;$env:PATH"
+          ctest --test-dir build -C Release --verbose --no-tests=error --timeout 300
+
+      - name: Package
+        working-directory: build
+        run: cpack -C Release
+
+      - name: Run the package
+        # Unpacked and with Qt out of reach, as on a computer that has never seen it; the picture shows what came up.
+        run: |
+          Expand-Archive build\pomo-*-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
+          $app = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe
+          foreach ($dll in "Qt6Core.dll", "msvcp140.dll", "vcruntime140.dll") {
+            if (-not (Test-Path (Join-Path $app.DirectoryName $dll))) { throw "$dll isn't in the package" }
+          }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:CMAKE_PREFIX_PATH = ""
+          $env:OMARCHY_LOOK_SCREENSHOT = "$env:RUNNER_TEMP\pomo-on-windows.png"
+          $env:OMARCHY_LOOK_KEYS = "Space"
+          $run = Start-Process $app.FullName -PassThru
+          if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "Pomo didn't quit" }
+          if (-not (Test-Path $env:OMARCHY_LOOK_SCREENSHOT)) { throw "Pomo's window never came up" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pomo-windows-x64
+          path: |
+            build/pomo-*-windows-x64.zip
+            ${{ runner.temp }}/pomo-on-windows.png

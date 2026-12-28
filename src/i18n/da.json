@@ -44,6 +44,7 @@
   "Start": "Start",
   "Start or pause": "Start eller pause",
   "Switch between the usual timings": "Skift mellem de almindelige tider",
+  "The chime didn't play. Check that a sound output is connected and selected in Windows.": "Klokken blev ikke afspillet. Tjek, at en lydudgang er tilsluttet og valgt i Windows.",
   "The chime didn't play. Check that PipeWire is running and an output is selected.": "Klokken blev ikke afspillet. Tjek, at PipeWire kører, og at en udgang er valgt.",
   "Theme: %1": "Tema: %1",
   "Time for a long break.": "Tid til en lang pause.",
@@ -52,5 +53,6 @@
   "Timings: %1 / %2 / %3 min": "Tider: %1 / %2 / %3 min",
   "Tomato": "Tomat",
   "Undo": "Fortryd",
+  "Windows didn't show a notification, so the end of a period only shows here.": "Windows viste ikke en notifikation, så slutningen på en periode vises kun her.",
   "notify-send isn't installed, so the end of a period only shows here. Install libnotify for a notification.": "notify-send er ikke installeret, så slutningen på en periode vises kun her. Installér libnotify for at få en notifikation."
 }

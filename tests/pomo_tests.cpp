@@ -23,6 +23,14 @@
 #include "theme.h"
 #include "translator.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#endif
+
 namespace {
 
 bool write(const QString &path, const QByteArray &contents) {
@@ -48,13 +56,26 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
+// A stand-in for another program: a shell script, or on Windows a copy of
+// fake_program.cpp's, which does what the script of the same name does.
+QString fakeProgram(const QString &path, const QByteArray &script) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(script)
+    const QString program = path + ".exe";
+    if (!QFile::exists(program))
+        QFile::copy(FAKE_PROGRAM, program);
+    return program;
+#else
+    write(path, script);
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return path;
+#endif
+}
+
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
-    const QString command = directory + "/hyprctl";
-    write(command, "#!/bin/bash\necho >> '" + directory.toUtf8() + "/calls'\ncat '" + directory.toUtf8()
+    return fakeProgram(directory + "/hyprctl", "#!/bin/bash\necho >> '" + directory.toUtf8() + "/calls'\ncat '" + directory.toUtf8()
                        + "/response.json'\n");
-    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    return command;
 }
 
 QJsonObject readCatalog(const QString &path) {
@@ -169,25 +190,19 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 
 // A notify-send that writes its arguments, one call per line, to calls.log.
 QString fakeNotifier(const QString &directory) {
-    const QString command = directory + "/notify-send";
-    write(command, "#!/bin/bash\necho \"$*\" >> '" + directory.toUtf8() + "/calls.log'\n");
-    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    return command;
+    return fakeProgram(directory + "/notify-send", "#!/bin/bash\necho \"$*\" >> '" + directory.toUtf8() + "/calls.log'\n");
 }
 
 // A sound player that keeps what it's sent on standard input as sound1.wav,
 // sound2.wav and so on, and exits with the code in player-exit when there is
 // one.
 QString fakePlayer(const QString &directory) {
-    const QString command = directory + "/pw-play";
     const QByteArray d = directory.toUtf8();
     // Written under another name and renamed once whole, so a test never
     // reads half a sound.
-    write(command, "#!/bin/bash\n[ \"$1\" = - ] || exit 2\ncat > '" + d + "/.playing'$$\nn=$(ls '" + d
+    return fakeProgram(directory + "/pw-play", "#!/bin/bash\n[ \"$1\" = - ] || exit 2\ncat > '" + d + "/.playing'$$\nn=$(ls '" + d
                        + "' | grep -c '^sound')\nmv '" + d + "/.playing'$$ '" + d + "/sound'$((n + 1))'.wav'\nexit $(cat '"
                        + d + "/player-exit' 2>/dev/null || echo 0)\n");
-    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    return command;
 }
 
 // Never the real speakers: a backend under test plays into files.
@@ -415,9 +430,7 @@ private slots:
         // A player that takes its time, as a real one playing two seconds of
         // sound does.
         Rig rig;
-        const QString slow = rig.dir.filePath("slow-player");
-        QVERIFY(write(slow, "#!/bin/bash\ncat > /dev/null\nexec sleep 30\n"));
-        QFile::setPermissions(slow, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString slow = fakeProgram(rig.dir.filePath("slow-player"), "#!/bin/bash\ncat > /dev/null\nexec sleep 30\n");
         Backend &b = *rig.backend;
         b.setSoundPlayer(slow);
         b.previewChime();
@@ -668,6 +681,31 @@ private slots:
         // It ticked once a second on the way.
         QVERIFY(remaining.size() >= 2);
     }
+
+#ifdef Q_OS_WIN
+    void windowsPlaysAndNotifiesItself() {
+        // No stand-ins: Windows' own sound output and notifications. A machine
+        // may lack either (a build server has no sound card), and then Pomo
+        // has to say so.
+        const bool hasOutput = waveOutGetNumDevs() > 0;
+        const bool hasTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr) != nullptr;
+        qInfo() << "sound output:" << hasOutput << "taskbar:" << hasTaskbar;
+        QTemporaryDir dir;
+        Backend b(dir.filePath("pomo.conf"));
+        QVERIFY(!b.notifierMissing());
+        b.setLengthSeconds(Backend::Focus, 1);
+        b.toggle();
+        QTRY_COMPARE(b.phase(), int(Backend::ShortBreak));
+        QCOMPARE(b.notifierMissing(), !hasTaskbar);
+        // Longer than the chime, so one that fails partway shows too.
+        QTest::qWait(3000);
+        QCOMPARE(b.soundProblem(), hasOutput ? QString() : QString("failed"));
+        // A chime cut off by the next, and one by the app going, are no trouble.
+        b.previewChime();
+        b.previewChime();
+        QCOMPARE(b.soundProblem(), hasOutput ? QString() : QString("failed"));
+    }
+#endif
 
     void skinFollowsOmarchyByDefault() {
         QTemporaryDir dir;

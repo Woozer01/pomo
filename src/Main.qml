@@ -25,6 +25,7 @@ ApplicationWindow {
     // Single keys stand down while a popup has the window's attention.
     readonly property bool idle: !help.visible && !confirmQuit.visible
     property bool quitting: false
+    readonly property bool onWindows: Qt.platform.os === "windows"
 
     // Minutes and seconds in the language's own digits. Bindings pass the
     // language so they re-render when it changes.
@@ -123,7 +124,9 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 color: skin.light ? "#b3261e" : "#f2b8b5"
-                text: qsTr("notify-send isn't installed, so the end of a period only shows here. Install libnotify for a notification.")
+                text: win.onWindows
+                      ? qsTr("Windows didn't show a notification, so the end of a period only shows here.")
+                      : qsTr("notify-send isn't installed, so the end of a period only shows here. Install libnotify for a notification.")
             }
 
             Label {
@@ -133,7 +136,9 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 color: skin.light ? "#b3261e" : "#f2b8b5"
-                text: backend.soundProblem === "player"
+                text: win.onWindows
+                      ? qsTr("The chime didn't play. Check that a sound output is connected and selected in Windows.")
+                      : backend.soundProblem === "player"
                       ? qsTr("Can't play the chime: neither pw-play nor paplay is installed.")
                       : qsTr("The chime didn't play. Check that PipeWire is running and an output is selected.")
             }

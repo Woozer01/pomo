@@ -24,7 +24,10 @@ int main(int argc, char *argv[]) {
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
     app.setDesktopFileName("pomo");
+    // On Windows the window takes the icon built into pomo.exe.
+#ifndef Q_OS_WIN
     app.setWindowIcon(QIcon::fromTheme("pomo", QIcon(":/pomo.svg")));
+#endif
 
     QQuickStyle::setStyle("Material");
 
