@@ -74,14 +74,19 @@ jobs:
       - name: Test
         run: |
           $env:PATH = "$env:CMAKE_PREFIX_PATH\bin;$env:PATH"
-          ctest --test-dir build -C Release --verbose --no-tests=error --timeout 300
+          $env:QT_QPA_PLATFORM = "offscreen"
+          # Through a file, since Qt's results don't reach the log from here otherwise.
+          & build\Release\pomo_tests.exe -o "$env:RUNNER_TEMP\tests.txt,txt"
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\tests.txt"
+          exit $code
 
       - name: Package
         working-directory: build
         run: cpack -C Release
 
       - name: Run the package
-        # Unpacked and with Qt out of reach, as on a computer that has never seen it; the picture shows what came up.
+        # Unpacked and with Qt out of reach, as on a computer that has never seen it; the picture shows what came up. The key changes the theme; one that starts a period would have Pomo ask before quitting.
         run: |
           Expand-Archive build\pomo-*-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
           $app = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter pomo.exe
@@ -91,7 +96,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:CMAKE_PREFIX_PATH = ""
           $env:OMARCHY_LOOK_SCREENSHOT = "$env:RUNNER_TEMP\pomo-on-windows.png"
-          $env:OMARCHY_LOOK_KEYS = "Space"
+          $env:OMARCHY_LOOK_KEYS = "T"
           $run = Start-Process $app.FullName -PassThru
           if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "Pomo didn't quit" }
           if (-not (Test-Path $env:OMARCHY_LOOK_SCREENSHOT)) { throw "Pomo's window never came up" }
